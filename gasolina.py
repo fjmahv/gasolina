@@ -417,20 +417,20 @@ def process_car_stats(car: Car, car_refuels: List[Refuel]):
                            if r["date"].year == y and r["date"].month == m]
             if not mes_refuels:
                 continue
-            total_litres = sum(r["litres"] for r in mes_refuels)
-            total_km = sum(r["distance_km"] for r in mes_refuels)
-            total_horas = sum(r["trip_time_hours"] for r in mes_refuels)
-            consumo_medio = (total_litres / total_km * 100) if total_km > 0 else 0
-            velocidad_media = (total_km / total_horas) if total_horas > 0 else 0
+            mes_litres = sum(r["litres"] for r in mes_refuels)
+            mes_km = sum(r["distance_km"] for r in mes_refuels)
+            mes_horas = sum(r["trip_time_hours"] for r in mes_refuels)
+            consumo_medio = (mes_litres / mes_km * 100) if mes_km > 0 else 0
+            velocidad_media = (mes_km / mes_horas) if mes_horas > 0 else 0
             ultimos_12_meses.append({
                 "mes": m,
                 "anio": y,
                 "mes_nombre": MONTH_NAMES[m],
                 "consumo_medio_l_per_100km": round(consumo_medio, 2),
                 "velocidad_media_km_per_h": round(velocidad_media, 2),
-                "km": round(total_km, 1),
-                "litros": round(total_litres, 1),
-                "horas": round(total_horas, 2),
+                "km": round(mes_km, 1),
+                "litros": round(mes_litres, 1),
+                "horas": round(mes_horas, 2),
                 "numero_repostajes": len(mes_refuels)
             })
 
