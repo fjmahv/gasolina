@@ -299,7 +299,10 @@ def process_car_stats(car: Car, car_refuels: List[Refuel]):
             "number_of_refuels": d["refs"],
             "average_speed": round(
                 d["km"] / d["h"], 2
-            ) if d["h"] > 0 else 0
+            ) if d["h"] > 0 else 0,
+            "coste_por_100km_eur": round(
+                d["cost"] / d["km"] * 100, 2
+            ) if d["km"] > 0 else 0
         }
         for y, d in sorted(yearly.items())
     ]
@@ -387,6 +390,64 @@ def process_car_stats(car: Car, car_refuels: List[Refuel]):
         sorted_r[-1].refuel_date - sorted_r[0].refuel_date
     ).days
 
+    # ============================================================================
+    # CÁLCULOS PARA DATOS DE GRÁFICAS (sin lógica de visualización)
+    # ============================================================================
+
+    # 1. Consumo medio y velocidad media de los últimos 12 meses
+    #    desde el último repostaje del vehículo, mes a mes hacia atrás.
+    ultimos_12_meses = []
+    if individual_refuel_history:
+        last_date = individual_refuel_history[-1]["date"]
+        cursor = last_date
+        meses_12 = []
+        for _ in range(12):
+            meses_12.append((cursor.year, cursor.month))
+            # Retroceder un mes usando siempre el día 1 para evitar
+            # errores cuando el mes destino tiene menos días.
+            primer_dia = cursor.replace(day=1)
+            if primer_dia.month == 1:
+                primer_dia = primer_dia.replace(year=primer_dia.year - 1, month=12)
+            else:
+                primer_dia = primer_dia.replace(month=primer_dia.month - 1)
+            cursor = primer_dia
+
+        for y, m in meses_12:
+            mes_refuels = [r for r in individual_refuel_history
+                           if r["date"].year == y and r["date"].month == m]
+            if not mes_refuels:
+                continue
+            total_litres = sum(r["litres"] for r in mes_refuels)
+            total_km = sum(r["distance_km"] for r in mes_refuels)
+            total_horas = sum(r["trip_time_hours"] for r in mes_refuels)
+            consumo_medio = (total_litres / total_km * 100) if total_km > 0 else 0
+            velocidad_media = (total_km / total_horas) if total_horas > 0 else 0
+            ultimos_12_meses.append({
+                "mes": m,
+                "anio": y,
+                "mes_nombre": MONTH_NAMES[m],
+                "consumo_medio_l_per_100km": round(consumo_medio, 2),
+                "velocidad_media_km_per_h": round(velocidad_media, 2),
+                "km": round(total_km, 1),
+                "litros": round(total_litres, 1),
+                "horas": round(total_horas, 2),
+                "numero_repostajes": len(mes_refuels)
+            })
+
+    # 2. Coste por cada 100 km por año (reutilizando yearly_history ya calculado)
+    coste_por_100km_por_ano = []
+    for y_entry in y_hist:
+        km = y_entry["total_km"]
+        cost = y_entry["total_cost"]
+        coste_100 = (cost / km * 100) if km > 0 else 0
+        coste_por_100km_por_ano.append({
+            "anio": y_entry["year"],
+            "coste_por_100km_eur": round(coste_100, 2),
+            "km_totales": y_entry["total_km"],
+            "coste_total": y_entry["total_cost"],
+            "numero_repostajes": y_entry["number_of_refuels"]
+        })
+
     car_json = {
         "car_id": car.car_id,
         "car_details": asdict(car),
@@ -414,7 +475,9 @@ def process_car_stats(car: Car, car_refuels: List[Refuel]):
                 "average_km_per_month": round(
                     total_km / (max(days, 1) / 30.44), 1
                 )
-            }
+            },
+            "ultimos_12_meses": ultimos_12_meses,
+            "coste_por_100km_por_ano": coste_por_100km_por_ano
         }
     }
 
@@ -476,10 +539,10 @@ def display_ui(data: Dict):
         print("\nHISTÓRICO ANUAL:")
         print(
             f"  {'Año':<6} | {'Km':<10} | {'Litros':<10} | "
-            f"{'Coste':<10} | {'Consumo':<9} | {'Repost.':<8}"
+            f"{'Coste':<10} | {'Consumo':<9} | {'€/100km':<9} | {'Repost.':<8}"
         )
 
-        print("  " + "-" * 72)
+        print("  " + "-" * 82)
 
         for y in yearly:
             print(
@@ -488,6 +551,7 @@ def display_ui(data: Dict):
                 f"{y['total_litres']:<10.1f} | "
                 f"{y['total_cost']:<10.2f} | "
                 f"{y['average_consumption_l_per_100km']:<9.2f} | "
+                f"{y['coste_por_100km_eur']:<9.2f} | "
                 f"{y['number_of_refuels']:<8}"
             )
 
@@ -517,6 +581,25 @@ def display_ui(data: Dict):
                 row += f" | {m['average_speed']:<10.2f}"
 
             print(row)
+
+    def print_ultimos_12_meses(ultimos_12_meses):
+        print("\nÚLTIMOS 12 MESES (desde el último repostaje):")
+        print(
+            f"  {'Mes':<12} | {'Consumo':<10} | {'Vel. Media':<11} | "
+            f"{'Km':<10} | {'Litros':<9} | {'Horas':<8} | {'Repost.':<8}"
+        )
+        print("  " + "-" * 76)
+
+        for m in ultimos_12_meses:
+            print(
+                f"  {m['mes_nombre']} {m['anio']:<6} | "
+                f"{m['consumo_medio_l_per_100km']:<10.2f} | "
+                f"{m['velocidad_media_km_per_h']:<11.2f} | "
+                f"{m['km']:<10.1f} | "
+                f"{m['litros']:<9.1f} | "
+                f"{m['horas']:<8.2f} | "
+                f"{m['numero_repostajes']:<8}"
+            )
 
     gs = data["global_statistics"]["all_vehicles"]
 
@@ -578,6 +661,7 @@ def display_ui(data: Dict):
 
         print_yearly(ts["yearly_history"])
         print_monthly(ts["monthly_history"], car["has_temporal_data"])
+        print_ultimos_12_meses(ts["ultimos_12_meses"])
 
         input("\n[Enter para continuar al siguiente vehículo...]")
 
